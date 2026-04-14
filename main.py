@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS movimentacoes (
 
 conexao.commit()
 
+id_movi_atual = None
+valor_atual = None
 
 
 
@@ -46,6 +48,8 @@ conexao.commit()
 # ==============================
 # FUNÇÕES
 # ==============================
+
+
 
 def cadastrar():
     nome = entrada_nome.get().strip()
@@ -132,19 +136,23 @@ def calcular():
 
     id_movi, hora_entrada, hora_saida = resultado
 
-    if hora_saida is None:
+    if hora_saida is None or hora_saida == "":
         messagebox.showerror("Erro", "Ainda não tem hora de saída.")
         return
 
     formato = "%H:%M"
 
-    entrada = datetime.strptime(hora_entrada, formato)
-    saida = datetime.strptime(hora_saida, formato)
+    try:
+        entrada = datetime.strptime(hora_entrada, formato)
+        saida = datetime.strptime(hora_saida, formato)
+    except:
+        messagebox.showerror("Erro", "Formato de hora inválido (use HH:MM).")
+        return
 
     diferenca = saida - entrada
     horas = diferenca.total_seconds() / 3600
+    valor = horas * 5
 
-    valor = round(horas * 5, 2)
 
     resultado_valor.config(text=f"Valor: R$ {valor:.2f}")
 
@@ -161,24 +169,95 @@ def calcular():
 
 def pagar(): 
     global id_movi_atual, valor_atual
+    if id_movi_atual is None:
+        messagebox.showerror("Erro", "Calcule antes de pagar.")
+        return
 
     try:
         cursor.execute("""
         UPDATE movimentacoes
-        SET status = 'PAGO', valor = ?
-        WHERE id_mov = ?
+        SET pago = 1, valor = ?
+        WHERE id_movi = ?
         """, (valor_atual, id_movi_atual))
 
         conexao.commit()
 
         messagebox.showinfo("Sucesso", "Pagamento realizado com sucesso!")
 
-    except:
-        messagebox.showerror("Erro", "Você precisa calcular antes de pagar.")
+        
+        resultado_valor.config(text="Valor: R$ 0.00")
+        id_movi_atual = None
+        valor_atual = None
+
+    except Exception as e:
+        messagebox.showerror("Erro", f"Erro ao pagar: {e}")
+
+#FUNÇÕES DE RELATÓRIO
+
+#RELATÓRIO DE CLIENTES
+def rel_clientes():
+    cursor.execute("SELECT * FROM clientes")
+    dados = cursor.fetchall()
+
+    texto_relatorio.delete("1.0", tk.END)
+
+    for c in dados:
+        texto_relatorio.insert(tk.END, f"{c}\n")
 
 
+#RELATÓRIO DE PENDENTES
+def rel_pendentes():
+    cursor.execute("SELECT * FROM movimentacoes WHERE pago = 0")
+    dados = cursor.fetchall()
+
+    texto_relatorio.delete("1.0", tk.END)
+
+    for d in dados:
+        texto_relatorio.insert(tk.END, f"{d}\n")
+
+#RELATÓRIO DE PAGOS
+def rel_pagos():
+    cursor.execute("SELECT * FROM movimentacoes WHERE pago = 1")
+    dados = cursor.fetchall()
+
+    texto_relatorio.delete("1.0", tk.END)
+
+    for d in dados:
+        texto_relatorio.insert(tk.END, f"{d}\n")
 
 
+#RELATÓRIO DE TOP 5 
+def rel_top5():
+    cursor.execute("""
+    SELECT placa, COUNT(*) as total
+    FROM movimentacoes
+    GROUP BY placa
+    ORDER BY total DESC
+    LIMIT 5
+    """)
+    dados = cursor.fetchall()
+
+    texto_relatorio.delete("1.0", tk.END)
+
+    for d in dados:
+        texto_relatorio.insert(tk.END, f"Placa: {d[0]} | Usos: {d[1]}\n")
+
+
+#FUNÇÃO DE GERADOR DE PDF
+def gerar_pdf():
+    doc = SimpleDocTemplate("relatorio.pdf")
+    styles = getSampleStyleSheet()
+
+    elementos = []
+
+    conteudo = texto_relatorio.get("1.0", tk.END)
+
+    for linha in conteudo.split("\n"):
+        elementos.append(Paragraph(linha, styles["Normal"]))
+
+    doc.build(elementos)
+
+    messagebox.showinfo("Sucesso", "PDF gerado com sucesso!")
 
 
 
@@ -263,6 +342,30 @@ resultado_valor.grid(row=2, column=0, columnspan=2)
 tk.Button(aba_calculo, text="Calcular", command=lambda: calcular()).grid(row=1, column=0)
 tk.Button(aba_calculo, text="Pagar", command=lambda: pagar()).grid(row=1, column=1)
 
+
+
+# ==============================
+# ABA RELATÓRIOS
+# ==============================
+
+aba_relatorios = tk.Frame(abas)
+abas.add(aba_relatorios, text="Relatórios")
+
+texto_relatorio = tk.Text(aba_relatorios, height=20, width=70)
+texto_relatorio.pack()
+
+#BOTÕES DE RELATÓRIO
+tk.Button(aba_relatorios, text="Clientes", command=rel_clientes).pack()
+tk.Button(aba_relatorios, text="Pendentes", command=rel_pendentes).pack()
+tk.Button(aba_relatorios, text="Pagos", command=rel_pagos).pack()
+tk.Button(aba_relatorios, text="Top 5", command=rel_top5).pack()
+
+#FUNÇÃO DE GERAR PDF
+from reportlab.platypus import SimpleDocTemplate, Paragraph
+from reportlab.lib.styles import getSampleStyleSheet
+
+#BOTÕES DE GERADOR DE PDF
+tk.Button(aba_relatorios, text="Gerar PDF", command=gerar_pdf).pack()
 
 
 
